@@ -1,0 +1,113 @@
+name: release-windows
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate tag and source version
+        id: version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ github.ref_name }}"
+
+          $resource = Get-Content -LiteralPath src/resource.h -Raw -Encoding utf8
+          if ($resource -notmatch '#define\s+WCN_VERSION_WSTR\s+L"([^"]+)"') {
+            throw "Cannot find WCN_VERSION_WSTR in src/resource.h"
+          }
+          $version = $Matches[1]
+          if ($tag -ne "v$version") {
+            throw "Tag '$tag' does not match compiled version 'v$version'. Bump src/resource.h and res/app.rc together before tagging."
+          }
+
+          $parts = @($version.Split('.'))
+          if ($parts.Count -eq 3) { $parts += '0' }
+          if ($parts.Count -ne 4) { throw "Version must have three or four numeric parts: $version" }
+          $comma = $parts -join ','
+          $rc = Get-Content -LiteralPath res/app.rc -Raw -Encoding utf8
+          $needles = @(
+            "FILEVERSION $comma",
+            "PRODUCTVERSION $comma",
+            ('VALUE "FileVersion", "' + $version + '"'),
+            ('VALUE "ProductVersion", "' + $version + '"')
+          )
+          foreach ($needle in $needles) {
+            if (-not $rc.Contains($needle)) {
+              throw "res/app.rc version mismatch: missing $needle"
+            }
+          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
+          Write-Host "Tag $tag matches source version $version"
+
+      - name: Configure (x64, Release)
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build WeChatNotify
+        run: cmake --build build --config Release --target WeChatNotify --parallel
+
+      - name: Verify artifact markers
+        shell: pwsh
+        run: ./tools/verify-artifact.ps1 -ExePath build/Release/WeChatNotify.exe
+
+      - name: Package release files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = "${{ steps.version.outputs.version }}"
+          $exe = "build/Release/WeChatNotify.exe"
+          $zip = "build/WeChatNotify-$version-win64.zip"
+          if (-not (Test-Path -LiteralPath $exe)) { throw "Missing $exe" }
+          Compress-Archive -LiteralPath $exe -DestinationPath $zip -Force
+          $exeHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$exeHash  WeChatNotify.exe",
+            "$zipHash  WeChatNotify-$version-win64.zip"
+          ) | Set-Content -LiteralPath build/SHA256SUMS.txt -Encoding ascii
+          Get-Content -LiteralPath build/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ github.ref_name }}"
+          $version = "${{ steps.version.outputs.version }}"
+          $exe = "build/Release/WeChatNotify.exe"
+          $zip = "build/WeChatNotify-$version-win64.zip"
+
+          # A missing release is expected on the first run; do not let a non-zero
+          # native exit code abort the step before we inspect $LASTEXITCODE.
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
+          if (-not $releaseExists) {
+            gh release create $tag --title "WeChatNotify $tag" --notes "GitHub Actions build from $tag. The fixed-name WeChatNotify.exe asset is used by the in-app updater."
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }
+          gh release upload $tag $exe $zip "build/SHA256SUMS.txt" --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+
+          $expected = "sha256:" + (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower()
+          for ($i = 1; $i -le 6; $i++) {
+            $release = gh api "repos/${{ github.repository }}/releases/tags/$tag" | ConvertFrom-Json
+            $asset = @($release.assets) | Where-Object { $_.name -eq 'WeChatNotify.exe' } | Select-Object -First 1
+            if ($asset -and $asset.digest -eq $expected) {
+              Write-Host "Release asset verified: $($asset.name) $expected"
+              exit 0
+            }
+            Start-Sleep -Seconds 5
+          }
+          throw "Release asset verification failed (missing or mismatched WeChatNotify.exe digest)"

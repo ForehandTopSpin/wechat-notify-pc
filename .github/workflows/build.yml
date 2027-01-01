@@ -1,0 +1,43 @@
+name: build-windows
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (x64, Release)
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build WeChatNotify
+        run: cmake --build build --config Release --target WeChatNotify --parallel
+
+      - name: Verify artifact markers
+        shell: pwsh
+        run: ./tools/verify-artifact.ps1 -ExePath build/Release/WeChatNotify.exe
+
+      - name: Create checksums
+        shell: pwsh
+        run: |
+          $exe = "build/Release/WeChatNotify.exe"
+          if (-not (Test-Path -LiteralPath $exe)) { throw "Missing $exe" }
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  WeChatNotify.exe" | Set-Content -LiteralPath build/SHA256SUMS.txt -Encoding ascii
+          Get-Content -LiteralPath build/SHA256SUMS.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeChatNotify-win64
+          if-no-files-found: error
+          path: |
+            build/Release/WeChatNotify.exe
+            build/SHA256SUMS.txt

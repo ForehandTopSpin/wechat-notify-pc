@@ -3,7 +3,24 @@
 ![WeChatNotify 通知效果](/通知风格.png)
 
 只读微信会话列表的桌面通知工具：来消息弹卡片，点卡片直接跳到对应会话。  
-不注入微信、不改客户端、不联网。
+不注入微信；本 fork 的构建产物不包含任何修改微信客户端的补丁。日志与诊断只写本地，仅在你手动点击“检查更新”时访问本 fork 的 GitHub Releases。
+
+> **本 fork 说明（ForehandTopSpin）**
+>
+> - 移除打赏、打赏榜及其在线榜单请求；
+> - 不编译修改 `Weixin.dll` 的补丁工具，主程序也不提供打补丁入口；
+> - 更新检查只指向本 fork 的 GitHub Releases；首版只发布主程序 `WeChatNotify.exe`。
+
+## Fork 构建与使用
+
+本仓库的初版构建和发布都由 GitHub Actions 完成，不需要在本地安装 Visual Studio：
+
+1. 在 fork 的 Actions 页面启用工作流；`build-windows` 会在 push 到 `main` 后自动运行，也可以手动触发。
+2. 打开最新一次成功的 `build-windows` 运行，下载 `WeChatNotify-win64` artifact，解压得到 `WeChatNotify.exe`。
+3. 需要发版（让程序内“检查更新”能找到新版本）时，先把 `src/resource.h` 的 `WCN_VERSION_WSTR` 和 `res/app.rc` 的版本字段改成同一个版本号，提交并推送，再推送同名 tag（例如 `v2.7.2`）。`release-windows` 工作流会构建并发布固定名 `WeChatNotify.exe`。
+4. 不要使用 `v2.7.1-fork.1` 这类带额外数字后缀的 tag；程序的版本比较会把它判定成更新的版本。
+
+首次发版前，`release-windows` 需要仓库允许 Actions 写入权限（Settings → Actions → General → Workflow permissions → Read and write permissions）。
 
 ## 工作原理
 微信自己不发 Windows 通知。
@@ -13,7 +30,7 @@
 ## 已知限制
 
 - 只读微信窗口内看得见的会话行，置顶别超过窗口高度
-- 新版微信读不到列表时右键修复读不到会话打补丁即可
+- 新版微信读不到列表时，请保持微信主窗口打开，必要时重启微信重试（本 fork 不含客户端补丁）
 
 ## 如何使用
 
@@ -114,14 +131,13 @@
 ## 点不动 / 读不到（按顺序查）
 
 1. 微信是否最小化或收在托盘（读 0 行属正常）。
-2. 托盘右键 →「修复读不到会话…」→ 打补丁 → 完全退出微信再启动。  
-   （备份 Weixin.dll.bak；报 err=5 时会自动弹 UAC 提权重跑）
-3. 确认是 Windows 微信 4.x（3.x 和企业微信读不到）。
-4. 托盘右键 →「生成诊断报告…」，把文件发回来即可定位。
+2. 确认是 Windows 微信 4.x（3.x 和企业微信读不到）。
+3. 关闭并重新打开微信主窗口，保持窗口可见。
+4. 托盘右键 →「生成诊断报告…」，把文件发回来即可定位（发送前请自行脱敏日志里的会话名和消息摘要）。
 
 ## 数据位置
 
-`%APPDATA%\WeChatNotify\`：config.ini（设置）、log.txt（日志）、avatars\（头像）、sources.txt（来源）。删掉整个文件夹即清空。
+`%APPDATA%\WeChatNotify\`：config.ini（设置）、log.txt（日志）、avatars\（头像）、sources.txt（来源）。删掉整个文件夹即清空。日志和诊断报告可能包含会话名与消息摘要，请不要把未脱敏的文件发给别人。
 
 ## 声明感谢
 
@@ -138,7 +154,7 @@ v2.7新增背景实时渲染效果
 v2.6新增：打开页/消息统计/适配新版/优化体验
 - 打开页显示获取消息数
 - 消息统计查看消息趋势
-- 强开无障碍补丁已适配微信4.2.1.53
+- 强开无障碍补丁已适配微信4.2.1.53（上游历史功能，本 fork 已禁用）
 - 优化连续收到消息时不显示消息详情的问题
 - 优化部分高分屏会奔溃的问题
 - 优化更新时显示下载进度条
