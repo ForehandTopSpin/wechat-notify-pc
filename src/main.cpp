@@ -34,9 +34,7 @@ namespace {
 
 constexpr UINT kTrayMessage = wcn::kTrayCallback;
 constexpr UINT kMenuPause = 1, kMenuSettings = 2, kMenuExit = 4, kMenuTest = 5, kMenuAbout = 6,
-               kMenuConfig = 7, kMenuDiag = 8, kMenuProcs = 9, kMenuPrinciple = 11,
-               kMenuStackPaging = 13, kMenuStackDemo = 14,
-               kMenuDailyStats = 15;
+               kMenuConfig = 7, kMenuDiag = 8, kMenuDailyStats = 15;
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kRunValue[] = L"WeChatNotify";
 

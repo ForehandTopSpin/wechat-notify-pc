@@ -7,15 +7,16 @@
 
 > **本 fork 说明（ForehandTopSpin）**
 >
-> - 不编译修改 `Weixin.dll` 的补丁工具，主程序也不提供打补丁入口；
-> - 更新检查只指向本 fork 的 GitHub Releases；首版只发布主程序 `WeChatNotify.exe`。
+> - 移除打赏、打赏榜及其在线榜单请求；
+> - 已删除修改 `Weixin.dll` 的补丁工具与源码、独立无障碍辅助工具和开发调试脚本，主程序不提供修改微信的入口；
+> - 更新检查只指向本 fork 的 GitHub Releases；只发布主程序 `WeChatNotify.exe`。
 
 ## Fork 构建与使用
 
 本仓库的初版构建和发布都由 GitHub Actions 完成，不需要在本地安装 Visual Studio：
 
 1. 在 fork 的 Actions 页面启用工作流；`build-windows` 会在 push 到 `main` 后自动运行，也可以手动触发。
-2. 打开最新一次成功的 `build-windows` 运行，下载 `WeChatNotify-win64` artifact，解压得到 `WeChatNotify.exe`。
+2. 打开最新一次成功的 `build-windows` 运行，下载 `WeChatNotify-win64` artifact，解压后在 `Release/` 子目录中得到 `WeChatNotify.exe`（也可以直接从 Releases 下载 zip）。
 3. 需要发版（让程序内“检查更新”能找到新版本）时，先把 `src/resource.h` 的 `WCN_VERSION_WSTR` 和 `res/app.rc` 的版本字段改成同一个版本号，提交并推送，再推送同名 tag（例如 `v2.7.2`）。`release-windows` 工作流会构建并发布固定名 `WeChatNotify.exe`。
 4. 不要使用 `v2.7.1-fork.1` 这类带额外数字后缀的 tag；程序的版本比较会把它判定成更新的版本。
 

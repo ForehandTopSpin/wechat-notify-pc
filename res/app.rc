@@ -1,7 +1,7 @@
 #include "../src/resource.h"
 
 // exe 图标：资源管理器/任务栏用这个。
-IDI_APPICON ICON "wechatnotify_fixed.ico"
+IDI_APPICON ICON "wechatnotify.ico"
 
 // 版本信息：让属性页看起来像个正经程序。
 // 注意资源名必须是数字 1：写成 VS_VERSION_INFO 会变成「字符串名资源」，

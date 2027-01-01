@@ -234,11 +234,6 @@ void OpenAbout(HWND owner);
 // 纯说明页，只读不交互，只有标题栏和关闭按钮。
 void OpenPrinciple(HWND owner);
 
-// 打开「添加微信进程」卡片：上方文本框输入进程名（可带或不带 .exe，保存时统一去掉），
-// 下方列出已添加的进程名，点 × 删除。样式与设置面板一致。
-// onChange 在增删后回调，主程序负责落盘并同步给读取线程。
-void OpenProcs(HWND owner, const std::vector<std::wstring>& initial, SettingsChanged onChange);
-
 // 是否有面板正在显示（用于决定托盘菜单状态）。
 bool PanelsOpen();
 

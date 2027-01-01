@@ -46,17 +46,3 @@ target_link_libraries(WeChatNotify PRIVATE
     windowsapp runtimeobject winhttp crypt32
     d3d11 dxgi dcomp
 )
-
-# 独立小工具：只设置 SPI_SETSCREENREADER 标志，让微信 4.x 加载完整 UIA 树。
-# 静态链接 CRT，不依赖运行库；产物复制到 dist\a11y\。
-add_executable(WeChatA11y WIN32
-    a11y/a11y_main.cpp
-)
-
-target_compile_definitions(WeChatA11y PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00
-)
-
-target_compile_options(WeChatA11y PRIVATE /utf-8 /EHsc /W4)
-
-target_link_libraries(WeChatA11y PRIVATE user32 gdi32 shell32 advapi32)

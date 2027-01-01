@@ -58,7 +58,7 @@ constexpr wchar_t kPanelClass[] = L"WcnPanel";
 constexpr DWORD kDwmCorner = 33;
 constexpr DWORD kDwmDark = 20;
 
-constexpr int kSettings = 0, kAbout = 1, kAdvanced = 2, kMuted = 3, kWatched = 4, kProcs = 5, kPrinciple = 6,
+constexpr int kSettings = 0, kAbout = 1, kAdvanced = 2, kMuted = 3, kWatched = 4, kPrinciple = 6,
               kAvatars = 7, kPrivacy = 8, kSources = 9, kContent = 11,
               kDashboard = 12,  // 仪表盘（托盘双击打开）
               kDailyStats = 13; // 每日消息统计（4 视图切换）
@@ -118,7 +118,6 @@ enum Hit {
     kOpenLog,
     kCheckUpdate,
     kMore,
-    kBack,
     kCardsField,
     kPollSeconds,  // 规则页「消息获取」卡：列表获取间隔（秒）
     kRenderMs,     // 规则页「消息获取」卡：实时渲染间隔（毫秒）
@@ -963,7 +962,7 @@ struct Panel {
     D2D1_RECT_F rTab[kTabCount]{}; // 左侧 Tab（样式 / 隐私 / 头像 / 名单 / 规则）
     D2D1_RECT_F rListSeg[3]{}; // 名单页内分段（超关注 / 不显示 / 会话中的内容）
     // 更多设置选项页
-    D2D1_RECT_F rMore{}, rBack{}, rCards{}, rCorner[6]{}, rTog[18]{}, rAutoAdv{}, rCardAvatarBtn{}, rMuteNav{},
+    D2D1_RECT_F rMore{}, rCards{}, rCorner[6]{}, rTog[18]{}, rAutoAdv{}, rCardAvatarBtn{}, rMuteNav{},
                 rWatchNav{}, rAvatarNav{}, rListCard{}, rMuteHit{}, rWatchHit{}, rAvatarHit{};
     D2D1_RECT_F rMyNamesCard{}, rMyNamesBox{}; // 我的昵称（my_names），输入框由 EDIT 子窗口实现
     D2D1_RECT_F rNotiCard{};                   // 样式页的「通知显示内容」卡（v2.1 从规则页挪来）
@@ -1113,7 +1112,7 @@ struct Panel {
 
     bool Create(int m, HWND own, const AppSettings& settings, SettingsChanged cb, SettingsPreview pv = {},
                 SettingsChats onChats = {}, SettingsDeepScan onDeepScan = {});
-    // v2.0 顶部 Tab 覆盖的页：样式 / 规则 / 名单 / 头像（进程页和说明页仍是独立入口，不画 Tab）
+    // v2.0 顶部 Tab 覆盖的页：样式 / 规则 / 名单 / 头像（说明页仍是独立入口，不画 Tab）
     bool tabbed() const
     {
         return mode == kSettings || mode == kAdvanced || mode == kMuted || mode == kWatched || mode == kContent ||
@@ -1206,7 +1205,7 @@ struct Panel {
     static LRESULT CALLBACK Proc(HWND, UINT, WPARAM, LPARAM);
 };
 
-std::unique_ptr<Panel> g_settings, g_about, g_procs, g_principle, g_dashboard, g_dailyStats;
+std::unique_ptr<Panel> g_settings, g_about, g_principle, g_dashboard, g_dailyStats;
 UpdateCheck g_updateCheck;
 DashboardProvider g_dashboardProvider;
 DashboardAction g_dashboardAction;
@@ -1238,7 +1237,6 @@ void PanelSize(int m, int& w, int& h)
     case kMuted: h = 580; break;     // 与「超关注的会话」同页：分段 + 关键词 + 开关 + 名单
     case kContent: h = 580; break;   // 「会话中的内容」：分段 + 关键词 + 名单 + 免打扰会话也提醒
     case kWatched: h = 580; break;
-    case kProcs: h = 430; break;     // 独立入口，无 Tab
     case kPrinciple: h = 368; break;
     case kAvatars: h = 580; break;   // 说明卡 + 会话列表 + 灰字 + 三个按钮
     case kPrivacy: h = 580; break;   // 通知显示内容（3 个开关）
@@ -1258,7 +1256,6 @@ void TitleOf(int m, const wchar_t*& title)
     case kMuted: title = L"名单"; break;   // 名单页用页内分段切「不显示 / 超关注 / 会话中的内容」，标题不再跟着变
     case kContent: title = L"名单"; break;
     case kWatched: title = L"名单"; break;
-    case kProcs: title = L"添加微信进程"; break;
     case kPrinciple: title = L"实现原理"; break;
     case kAvatars: title = L"头像"; break;
     case kPrivacy: title = L"通知"; break;
@@ -1291,7 +1288,7 @@ bool Panel::Create(int m, HWND own, const AppSettings& settings, SettingsChanged
         sourceSel_ = sources_.empty() ? -1 : 0;
         sourceTitleLoaded_ = false;
     }
-    if (m == kMuted || m == kProcs || m == kAvatars)
+    if (m == kMuted || m == kAvatars)
         ReloadChats();
 
     D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf());
@@ -1357,7 +1354,7 @@ bool Panel::Create(int m, HWND own, const AppSettings& settings, SettingsChanged
         SetTimer(hwnd, 2, 1500, nullptr); // 微信列表会变，定期对齐（Create 不走 SwitchMode）
         DragAcceptFiles(hwnd, TRUE);      // 支持把图片直接拖到会话行上绑定
     }
-    if (m == kSettings || m == kAdvanced || m == kMuted || m == kWatched || m == kProcs || m == kSources) {
+    if (m == kSettings || m == kAdvanced || m == kMuted || m == kWatched || m == kSources) {
         CreateEdit();
         CreateNumEdit();
         myNamesLoaded_ = false;
@@ -1454,11 +1451,6 @@ void Panel::SwitchMode(int m)
         CreateEdit();
         if (edit_)
             SetWindowTextW(edit_, L"");
-    } else if (m == kProcs) {
-        // 进程名单页：只手填，不读微信会话；不需要行数框和定时刷新
-        CreateEdit();
-        if (edit_)
-            SetWindowTextW(edit_, L"");
     } else if (m == kAvatars) {
         // 会话头像页：读会话列表（新消息会带来新会话）；输入框在这里当搜索框用
         ReloadChats();
@@ -1512,7 +1504,6 @@ void Panel::Layout()
     const float pad = 16, cardX = ContentX(), cardW = ContentW();
     const float innerX = cardX + 16;
     rClose = D2D1::RectF(W - pad - 28, pad - 4, W - pad, pad + 24);
-    rBack = D2D1::RectF(pad - 6, pad - 2, pad + 22, pad + 22);
     rWatchOnly = rWatchCard = D2D1::RectF(-1, -1, -1, -1); // 只在一页存在，其余页留空矩形
     rAvatarNote = rAvatarOpen = rAvatarAll = rAvatarClear = D2D1::RectF(-1, -1, -1, -1); // 「会话头像」页专用
     rSearchBtn = D2D1::RectF(0, 0, 0, 0); // 搜索按钮：只在名单页 / 头像页存在
@@ -1716,29 +1707,6 @@ void Panel::Layout()
         rCountRefresh = D2D1::RectF(cardX + cardW - 16 - 46, cardTop + 6, cardX + cardW - 16, cardTop + 34);
         if (mode == kContent)
             rCountCard = rCountField = rCountRefresh = D2D1::RectF(0, 0, 0, 0);
-        SyncEdit();
-        return;
-    }
-
-    if (mode == kProcs) {
-        // 卡 1：输入进程名（EDIT 子窗口放在 rKwBox 里）+ 添加按钮；卡 2：已添加的进程名列表。
-        // 没有「获取数量 / 刷新」卡，也不需要「只显示关注」开关。
-        const float top = 64;
-        rKwCard = D2D1::RectF(cardX, top, cardX + cardW, top + 48);
-        rKwBox = D2D1::RectF(cardX + 16 + 48, top + 10, cardX + cardW - 16 - 50, top + 38);
-        rKwBtn = D2D1::RectF(cardX + cardW - 16 - 42, top + 10, cardX + cardW - 16, top + 38);
-
-        const float listTop = top + 56;
-        const int shown = std::clamp(int(rows_.size()) - muteScroll, 0, kMuteVisible);
-        const float cardH = shown > 0 ? 12 + shown * kMuteRowH : 64;
-        rMuteCard = D2D1::RectF(cardX, listTop, cardX + cardW, listTop + cardH);
-        rMuteRow.clear();
-        for (int i = 0; i < shown; ++i)
-            rMuteRow.push_back(
-                D2D1::RectF(cardX + 6, listTop + 6 + i * kMuteRowH, cardX + cardW - 6, listTop + 6 + (i + 1) * kMuteRowH));
-
-        // 这些矩形在进程页不存在，清成空，避免残留命中
-        rCountCard = rCountField = rCountRefresh = rWatchOnly = rWatchCard = D2D1::RectF(0, 0, 0, 0);
         SyncEdit();
         return;
     }
@@ -2085,8 +2053,6 @@ void Panel::Layout()
 // 当前页操作的名单：「不显示的会话」「关注的会话」或「会话中的内容」。
 std::vector<std::wstring>& Panel::List()
 {
-    if (mode == kProcs)
-        return st.wechatProcs;
     if (mode == kContent)
         return st.contentKeywords;
     return mode == kWatched ? st.watchChats : st.muteChats;
@@ -2142,8 +2108,8 @@ void Panel::ReloadChatsImpl()
         }
         return;
     }
-    // 进程名单页 / 会话中的内容页：只显示手填条目（作为可删除的 keyword 行），不读微信会话
-    if (mode == kProcs || mode == kContent) {
+    // 会话中的内容页：只显示手填条目（作为可删除的 keyword 行），不读微信会话
+    if (mode == kContent) {
         std::vector<MuteRow> next;
         for (const std::wstring& entry : List())
             next.push_back(MuteRow{true, entry});
@@ -2254,15 +2220,12 @@ void Panel::AddKeyword()
     wchar_t buf[128]{};
     GetWindowTextW(edit_, buf, int(std::size(buf)));
     std::wstring text = Trim(buf);
-    // 进程名统一去掉 .exe 后缀（用户带不带都行，存和显示都不带）
-    if (mode == kProcs && text.size() >= 4 && _wcsicmp(text.c_str() + text.size() - 4, L".exe") == 0)
-        text.resize(text.size() - 4);
     if (text.empty())
         return;
     SetWindowTextW(edit_, L"");
     const bool dup =
         std::ranges::any_of(List(), [&](const std::wstring& e) { return _wcsicmp(e.c_str(), text.c_str()) == 0; });
-    Log(L"panel: 添加%s [%s] dup=%d", mode == kProcs ? L"进程" : L"关键词", text.c_str(), int(dup));
+    Log(L"panel: 添加关键词 [%s] dup=%d", text.c_str(), int(dup));
     if (dup)
         return;
     List().push_back(text);
@@ -2906,25 +2869,21 @@ int Panel::HitTest(float x, float y) const
                 return kMuteRow0 + i;
         return kNone;
     }
-    if (mode == kMuted || mode == kWatched || mode == kContent || mode == kProcs) {
-        if (mode != kProcs) {
-            for (int i = 0; i < 3; ++i)
-                if (InRect(rListSeg[i], x, y))
-                    return kListSeg0 + i;
-        }
-        if (mode == kProcs && InRect(rBack, x, y))
-            return kBack;
+    if (mode == kMuted || mode == kWatched || mode == kContent) {
+        for (int i = 0; i < 3; ++i)
+            if (InRect(rListSeg[i], x, y))
+                return kListSeg0 + i;
         if (InRect(rKwBox, x, y))
             return kMuteField;
         if (InRect(rSearchBtn, x, y))
             return kSearch;
         if (InRect(rKwBtn, x, y))
             return kAddKeyword;
-        if (mode != kProcs && InRect(rWatchOnly, x, y))
+        if (InRect(rWatchOnly, x, y))
             return kWatchOnly;
-        if (mode != kProcs && InRect(rCountField, x, y))
+        if (InRect(rCountField, x, y))
             return kMuteCountField;
-        if (mode != kProcs && InRect(rCountRefresh, x, y))
+        if (InRect(rCountRefresh, x, y))
             return kCountRefresh;
         if (rScrollTrack.right > rScrollTrack.left && x >= rScrollTrack.left - 3 &&
             x <= rScrollTrack.right + 3 && y >= rScrollTrack.top && y <= rScrollTrack.bottom)
@@ -3088,10 +3047,9 @@ int Panel::HitTestHelp(float x, float y) const
         for (int i = 0; i < kTabCount; ++i)
             if (InRect(rTab[i], x, y))
                 return kNone;
-    if (mode != kProcs)
-        for (int i = 0; i < 2; ++i)
-            if (InRect(rListSeg[i], x, y))
-                return kNone;
+    for (int i = 0; i < 2; ++i)
+        if (InRect(rListSeg[i], x, y))
+            return kNone;
     const int direct = HitTest(x, y);
     if (direct != kNone)
         return direct;
@@ -3103,12 +3061,12 @@ int Panel::HitTestHelp(float x, float y) const
         return r.right > r.left && x >= left && x <= rightEdge && y >= r.top - padY && y <= r.bottom + padY;
     };
 
-    if (mode == kMuted || mode == kWatched || mode == kContent || mode == kProcs) {
+    if (mode == kMuted || mode == kWatched || mode == kContent) {
         if (band(rKwCard, 2))
             return kMuteField;
-        if (mode != kProcs && band(rWatchOnly, 12))
+        if (band(rWatchOnly, 12))
             return kWatchOnly;
-        if (mode != kProcs && band(rCountCard, 2))
+        if (band(rCountCard, 2))
             return kMuteCountField;
         if (band(rMuteCard, 0))
             return kMuteRow0;
@@ -3208,7 +3166,7 @@ D2D1_RECT_F Panel::RectOfHit(int hit) const
         return rSlideRow[size_t(si)];
     if (hit >= kSliderVal0 && hit <= kSliderVal0 + 5)
         return rSlideVal[hit - kSliderVal0];
-    if ((mode == kMuted || mode == kWatched || mode == kContent || mode == kProcs || mode == kAvatars) &&
+    if ((mode == kMuted || mode == kWatched || mode == kContent || mode == kAvatars) &&
         hit >= kMuteRow0 &&
         hit < kMuteRow0 + (mode == kAvatars ? avatarRows_ : MuteRowsOf(mode))) {
         if (rMuteRow.empty())
@@ -3303,7 +3261,6 @@ D2D1_RECT_F Panel::RectOfHit(int hit) const
     case kCheckUpdate: return rCheckUpdate;
     case kGitHubLink: return rGitHubLink;
     case kMore: return rMore;
-    case kBack: return rBack;
     case kCardsField: return rCards;
     case kMuteNav: return rMuteHit;
     case kWatchNav: return rWatchHit;
@@ -3566,24 +3523,11 @@ void Panel::Paint()
 
     const float pad = 16;
 
-    // 标题栏：只有独立入口的进程页还画返回箭头；v2.0 的四个 Tab 页由 Tab 栏导航
-    if (mode == kProcs) {
-        if (hover == kBack)
-            rt->FillRoundedRectangle(D2D1::RoundedRect(rBack, 8, 8), hoverBrush.Get());
-        ComPtr<ID2D1SolidColorBrush> chev;
-        rt->CreateSolidColorBrush(hover == kBack ? p.text : p.sub, chev.GetAddressOf());
-        const float cx = (rBack.left + rBack.right) / 2, cy = (rBack.top + rBack.bottom) / 2;
-        rt->DrawLine(D2D1::Point2F(cx + 2.5f, cy - 5), D2D1::Point2F(cx - 1.5f, cy), chev.Get(), 1.6f);
-        rt->DrawLine(D2D1::Point2F(cx - 1.5f, cy), D2D1::Point2F(cx + 2.5f, cy + 5), chev.Get(), 1.6f);
-        const wchar_t* title = nullptr;
-        TitleOf(mode, title);
-        Text(title, pad + 26, pad + 3, 200, 28, fTitle.Get(), text.Get());
-    } else {
-        DrawIcon(pad, pad + 1, 32, p);
-        const wchar_t* title = nullptr;
-        TitleOf(mode, title);
-        Text(title, pad + 44, pad + 3, 200, 28, fTitle.Get(), text.Get());
-    }
+    // 标题栏：图标 + 页标题（Tab 页另有左侧 Tab 栏导航）
+    DrawIcon(pad, pad + 1, 32, p);
+    const wchar_t* title = nullptr;
+    TitleOf(mode, title);
+    Text(title, pad + 44, pad + 3, 200, 28, fTitle.Get(), text.Get());
 
     // v2.1 左侧竖排 Tab：一整条白底 rail + 选中/悬停 pill + 图标 + 文字（顺序见 kTabLabels）
     if (tabbed()) {
@@ -4520,11 +4464,11 @@ void Panel::Paint()
         else
             btn(rAvatarAll, L"一键抓取", hover == kAvatarGrabAll);
         btn(rAvatarClear, L"一键清空", hover == kAvatarClear);
-    } else if (mode == kMuted || mode == kWatched || mode == kContent || mode == kProcs) {
+    } else if (mode == kMuted || mode == kWatched || mode == kContent) {
         const float cardX = ContentX(), cardW = ContentW();
 
-        // v2.0：名单页顶部分段（进程页没有）。v3.0 扩成 3 格：超关注 / 不显示 / 会话中的内容
-        if (mode != kProcs) {
+        // 名单页顶部分段：超关注 / 不显示 / 会话中的内容
+        {
             const D2D1_RECT_F all =
                 D2D1::RectF(rListSeg[0].left, rListSeg[0].top, rListSeg[2].right, rListSeg[0].bottom);
             rt->FillRoundedRectangle(D2D1::RoundedRect(all, 8, 8), ctrlBg.Get());
@@ -4544,17 +4488,13 @@ void Panel::Paint()
 
         rt->FillRoundedRectangle(D2D1::RoundedRect(rKwCard, 8, 8), card.Get());
         rt->DrawRoundedRectangle(D2D1::RoundedRect(rKwCard, 8, 8), border.Get(), 1.0f);
-        if (mode == kProcs) // 名单三页的「关键词」黑字标签已删（输入框拉长），进程页保留
-            Text(L"进程名", cardX + 16, rKwCard.top, 48.0f, rKwCard.bottom - rKwCard.top, fBody.Get(), text.Get());
         {
             // 输入框：EDIT 自己填色，这里只画底和边
             rt->FillRoundedRectangle(D2D1::RoundedRect(rKwBox, 8, 8), ctrlBg.Get());
             rt->DrawRoundedRectangle(D2D1::RoundedRect(rKwBox, 8, 8), editFocused_ ? accent.Get() : border.Get(),
                                      editFocused_ ? 1.6f : 1.0f);
             if (EditIsEmpty())
-                Text(mode == kProcs   ? L"输入进程名可不带.exe"
-                     : mode == kContent ? L"请输入关键词"
-                                        : L"请输入会话名",
+                Text(mode == kContent ? L"请输入关键词" : L"请输入会话名",
                      rKwBox.left + 9, rKwBox.top, rKwBox.right - rKwBox.left - 18, rKwBox.bottom - rKwBox.top,
                      fSmall.Get(), sub.Get());
             const bool hot = hover == kAddKeyword;
@@ -4565,7 +4505,7 @@ void Panel::Paint()
             Text(L"添加", rKwBtn.left, rKwBtn.top, rKwBtn.right - rKwBtn.left, rKwBtn.bottom - rKwBtn.top, fSmall.Get(),
                  fg.Get(), DWRITE_TEXT_ALIGNMENT_CENTER);
             // 「搜索」按钮（在「添加」左边）：按输入框里的关键词过滤下方名单
-            if (mode != kProcs && rSearchBtn.right - rSearchBtn.left > 10) {
+            if (rSearchBtn.right - rSearchBtn.left > 10) {
                 const bool hotS = hover == kSearch;
                 rt->FillRoundedRectangle(D2D1::RoundedRect(rSearchBtn, 8, 8), hotS ? ctrlBg.Get() : ctrlSel.Get());
                 rt->DrawRoundedRectangle(D2D1::RoundedRect(rSearchBtn, 8, 8), border.Get(), 1.0f);
@@ -4600,12 +4540,9 @@ void Panel::Paint()
         rt->FillRoundedRectangle(D2D1::RoundedRect(rMuteCard, 8, 8), card.Get());
         rt->DrawRoundedRectangle(D2D1::RoundedRect(rMuteCard, 8, 8), border.Get(), 1.0f);
         if (rows_.empty()) {
-            const wchar_t* emptyTitle = mode == kProcs   ? L"还没有添加微信进程"
-                                        : mode == kContent ? L"还没有添加关键词"
-                                                          : L"还没有可列出的会话";
-            const wchar_t* emptyHint = mode == kProcs   ? L"在上面输入多开进程的 exe 名"
-                                        : mode == kContent ? L"在上面输入消息里的关键词，出现即提醒"
-                                                          : L"也可以直接在上面添加关键词";
+            const wchar_t* emptyTitle = mode == kContent ? L"还没有添加关键词" : L"还没有可列出的会话";
+            const wchar_t* emptyHint = mode == kContent ? L"在上面输入消息里的关键词，出现即提醒"
+                                                        : L"也可以直接在上面添加关键词";
             Text(emptyTitle, cardX, (rMuteCard.top + rMuteCard.bottom) / 2 - 12, cardW, 24, fBody.Get(), text.Get(),
                  DWRITE_TEXT_ALIGNMENT_CENTER);
             Text(emptyHint, cardX, rMuteCard.top + 42, cardW, 22, fSmall.Get(), sub.Get(), DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -4619,7 +4556,7 @@ void Panel::Paint()
                     rt->FillRoundedRectangle(D2D1::RoundedRect(rMuteRow[i], 8, 8), hoverBrush.Get());
 
                 float left = rMuteRow[i].left + 10;
-                if (row.keyword && mode != kProcs) {
+                if (row.keyword) {
                     // 关键词行：一个小标签 + 文字 + 右侧 ×
                     // 标签文字按页区分：超关注 / 不显示匹配的都是会话名 →「会话」；内容页匹配消息正文 →「内容」
                     const wchar_t* tagText = mode == kContent ? L"内容" : L"会话";
@@ -4701,10 +4638,6 @@ void Panel::Paint()
                      rCountRefresh.right - rCountRefresh.left, rCountRefresh.bottom - rCountRefresh.top, fSmall.Get(),
                      fg.Get(), DWRITE_TEXT_ALIGNMENT_CENTER);
             }
-        } else if (mode == kProcs) {
-            // 进程页底部说明：默认的两种进程名不用加，永远识别（拆两行，NO_WRAP 不会自动折行）
-            Text(L"Weixin.exe / WeChat.exe 默认就认。", cardX + 2, float(H - 52), cardW - 4, 20, fSmall.Get(), sub.Get());
-            Text(L"这里只加多开后改名的进程，不用带 .exe。", cardX + 2, float(H - 30), cardW - 4, 20, fSmall.Get(), sub.Get());
         }
     } else if (mode == kPrivacy) {
         const float cardX = ContentX(), cardW = ContentW();
@@ -5671,7 +5604,7 @@ void Panel::OnMouseMove(int px, int py)
             InvalidateRect(hwnd, nullptr, FALSE);
         }
     }
-    const bool hand = hit == kClose || hit == kMore || hit == kBack || hit == kTest || hit == kCustomPos || hit == kAutostart ||
+    const bool hand = hit == kClose || hit == kMore || hit == kTest || hit == kCustomPos || hit == kAutostart ||
                       (hit >= kDashStart && hit <= kDashSettings) ||
                       (hit >= kDailyView0 && hit <= kDailyRange + 4) ||
                       (hit >= kHeatRecv && hit <= kHeatNextMon) ||
@@ -5709,12 +5642,7 @@ void Panel::OnDown(int px, int py)
         heatMonHover_ = 0;
         KillTimer(hwnd, kHeatMonHoverTimer);
     }
-    // 返回箭头也在标题栏范围内，先排除它，否则点它会变成拖动窗口。
-    const bool onBack =
-        (mode == kAdvanced || mode == kMuted || mode == kWatched || mode == kContent || mode == kProcs ||
-         mode == kAvatars) &&
-        InRect(rBack, x, y);
-    if (y < 56 && !InRect(rClose, x, y) && !onBack) {
+    if (y < 56 && !InRect(rClose, x, y)) {
         // 标题栏拖动
         ReleaseCapture();
         SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
@@ -6436,12 +6364,6 @@ void Panel::OnUp(int px, int py)
             ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         break;
     }
-    case kBack:
-        if (mode == kProcs)
-            Close(); // 进程面板是独立入口，返回即关闭
-        else
-            SwitchMode(kSettings); // 其余子页（含会话头像）都回设置页
-        return;
     case kCorner0:
     case kCorner0 + 1:
     case kCorner0 + 2:
@@ -6862,9 +6784,9 @@ void Panel::SyncEdit()
     SyncSepEdit(); // 小窗的分隔符框独立于上面那个共用输入框
     if (!edit_)
         return;
-    // 五个页面共用一个输入框：两个名单页（关键词）+ 设置页（我的昵称）+ 进程页（进程名）+ 来源页（标题）。
+    // 五个页面共用一个输入框：两个名单页（关键词）+ 设置页（我的昵称）+ 来源页（标题）+ 头像页（搜索）。
     // 只判断 mode != kMuted 会把「关注的会话」页的输入框藏起来（表现为「打字进去看不到」）。
-    if (mode != kMuted && mode != kWatched && mode != kPrivacy && mode != kProcs && mode != kSources &&
+    if (mode != kMuted && mode != kWatched && mode != kPrivacy && mode != kSources &&
         mode != kAvatars) {
         ShowWindow(edit_, SW_HIDE);
         return;
@@ -7787,25 +7709,9 @@ void OpenPrinciple(HWND owner)
     }
 }
 
-void OpenProcs(HWND owner, const std::vector<std::wstring>& initial, SettingsChanged onChange)
-{
-    if (g_procs && g_procs->hwnd) {
-        SetForegroundWindow(g_procs->hwnd);
-        return;
-    }
-    g_procs = std::make_unique<Panel>();
-    AppSettings s;
-    s.wechatProcs = initial;
-    // 进程面板只用一个改动回调把 wechatProcs 带出去；其它字段保持默认
-    if (!g_procs->Create(kProcs, owner, s, std::move(onChange), {}, {}, {})) {
-        g_procs.reset();
-        Log(L"panel: 创建添加微信进程窗口失败");
-    }
-}
-
 bool PanelsOpen()
 {
-    return (g_settings && g_settings->hwnd) || (g_about && g_about->hwnd) || (g_procs && g_procs->hwnd) ||
+    return (g_settings && g_settings->hwnd) || (g_about && g_about->hwnd) ||
            (g_principle && g_principle->hwnd) ||
            (g_dashboard && g_dashboard->hwnd) || (g_dailyStats && g_dailyStats->hwnd);
 }
@@ -7816,8 +7722,6 @@ void CloseAllPanels()
         g_settings->Close();
     if (g_about && g_about->hwnd)
         g_about->Close();
-    if (g_procs && g_procs->hwnd)
-        g_procs->Close();
     if (g_principle && g_principle->hwnd)
         g_principle->Close();
     if (g_dashboard && g_dashboard->hwnd)

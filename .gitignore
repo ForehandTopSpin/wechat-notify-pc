@@ -22,7 +22,6 @@ backup/
 *.bak
 *.old
 *_fixed.*
-!res/wechatnotify_fixed.ico
 *.swp
 
 # IDE / editor
