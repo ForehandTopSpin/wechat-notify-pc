@@ -20,9 +20,7 @@ add_executable(WeChatNotify WIN32
     src/settings.cpp
     src/toast.cpp
     src/traymenu.cpp
-    src/a11y_panel.cpp
     src/update.cpp
-    src/donors.cpp
     res/app.rc
 )
 
@@ -62,26 +60,3 @@ target_compile_definitions(WeChatA11y PRIVATE
 target_compile_options(WeChatA11y PRIVATE /utf-8 /EHsc /W4)
 
 target_link_libraries(WeChatA11y PRIVATE user32 gdi32 shell32 advapi32)
-
-# 独立补丁工具：直接补 Weixin.dll 的 accessibility_enable_scheme。
-# 与主程序内置面板功能相同，但补丁撞权限墙（err=5，微信装在 Program Files 等
-# 受保护目录）时会自动弹 UAC 提权重跑；产物复制到 dist 根目录。
-add_executable(WeChatA11yPatch WIN32
-    a11y/a11y_patch.cpp
-    a11y/a11y_patch.rc
-)
-
-set_source_files_properties(a11y/a11y_patch.rc PROPERTIES VS_TOOL_OVERRIDE "ResourceCompile")
-
-target_compile_definitions(WeChatA11yPatch PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00
-)
-
-target_compile_options(WeChatA11yPatch PRIVATE /utf-8 /EHsc /W4)
-
-# manifest 由 a11y_patch.rc 内嵌（资源 1），链接器不能再生成一份，否则 CVT1100 资源重复
-target_link_options(WeChatA11yPatch PRIVATE /MANIFEST:NO)
-
-target_link_libraries(WeChatA11yPatch PRIVATE
-    d2d1 dwrite dwmapi user32 gdi32 shell32 advapi32 comdlg32
-)

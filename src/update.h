@@ -17,7 +17,7 @@ struct HttpResult {
     std::wstring error;
 };
 
-// 通用 HTTPS GET（跟随 302 重定向），供更新与在线打赏榜共用。
+// 通用 HTTPS GET（跟随 302 重定向），供更新检查与下载使用。
 HttpResult HttpGet(const wchar_t* host, const wchar_t* path, const wchar_t* agent, DWORD connectMs = 6000,
                    DWORD readMs = 20000, ProgressFn onProgress = nullptr);
 

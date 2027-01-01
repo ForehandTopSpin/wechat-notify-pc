@@ -229,8 +229,6 @@ void ShowDashboardConfirm(const std::wstring& title, const std::vector<std::wstr
 
 // 打开关于卡片。
 void OpenAbout(HWND owner);
-void OpenDonate(HWND owner);
-void OpenDonateRank(HWND owner);
 
 // 打开「实现原理」卡片（托盘右键菜单，排在「关于」上面）。
 // 纯说明页，只读不交互，只有标题栏和关闭按钮。

@@ -13,7 +13,7 @@
 namespace wcn {
 namespace {
 
-constexpr wchar_t kRepoApi[] = L"/repos/Amo-1212/wechat-notify-pc/releases/latest";
+constexpr wchar_t kRepoApi[] = L"/repos/ForehandTopSpin/wechat-notify-pc/releases/latest";
 constexpr wchar_t kHost[] = L"api.github.com";
 
 std::wstring Utf8ToWide(const std::string& s)

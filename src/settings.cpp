@@ -3,7 +3,6 @@
 // 单选、分段、开关、数字输入框都是自己画的，避免原生控件的旧版外观。
 #include "settings.h"
 
-#include "donors.h"
 #include "log.h"
 #include "resource.h"
 #include "stats.h"
@@ -60,10 +59,9 @@ constexpr DWORD kDwmCorner = 33;
 constexpr DWORD kDwmDark = 20;
 
 constexpr int kSettings = 0, kAbout = 1, kAdvanced = 2, kMuted = 3, kWatched = 4, kProcs = 5, kPrinciple = 6,
-              kAvatars = 7, kPrivacy = 8, kSources = 9, kDonate = 10, kContent = 11,
+              kAvatars = 7, kPrivacy = 8, kSources = 9, kContent = 11,
               kDashboard = 12,  // 仪表盘（托盘双击打开）
-              kDailyStats = 13, // 每日消息统计（4 视图切换）
-              kDonateRank = 14; // 打赏榜（关于页「打赏榜」按钮打开）
+              kDailyStats = 13; // 每日消息统计（4 视图切换）
 
 // 左侧竖排 Tab 的顺序与图形（v2.7：新增「隐私」放最后——通知显示内容从样式页搬到这里）
 // 下标 = Tab 位置，TabIndexOf() 反查当前页在第几格
@@ -119,7 +117,6 @@ enum Hit {
     kAutostart,
     kOpenLog,
     kCheckUpdate,
-    kDonateRankBtn,
     kMore,
     kBack,
     kCardsField,
@@ -223,7 +220,6 @@ enum Hit {
     // 规则页「消息获取」卡：GPU 实时渲染（CPU/GPU 模式切换）。
     // 放枚举末尾，避开所有区间型枚举，防止撞车。
     kGpuRealtime,
-    kDonateLink, // 打赏榜底部致谢文字：纯文字点击跳转打赏页（不做按钮外观）
 };
 
 
@@ -628,8 +624,6 @@ const HelpTip* HelpFor(int hit, int mode = -1)
     static const HelpTip tipOpenLog{L"打开日志目录",
                                     L"里面是 log.txt。\n"
                                     L"出问题时点托盘菜单生成诊断报告更省事。"};
-    static const HelpTip tipDonateRank{L"打赏榜",
-                                       L"看看支持过这个项目的朋友。"};
     static const HelpTip tipCheckUpdate{L"检查更新",
                                         L"从 GitHub 检查有没有新版本。\n"
                                         L"有新版会提示是否下载，确认后自动\n"
@@ -637,7 +631,7 @@ const HelpTip* HelpFor(int hit, int mode = -1)
                                         L"需要能访问 github.com。"};
     static const HelpTip tipGitHub{L"项目主页",
                                    L"打开 GitHub 项目主页：\n"
-                                   L"github.com/Amo-1212/wechat-notify-pc\n"
+                                   L"github.com/ForehandTopSpin/wechat-notify-pc\n"
                                    L"可查看源码、提问题、下载最新版。"};
     static const HelpTip tipHeight{L"高度",
                                    L"通知卡片的高度（卡片 95–130、胶囊 44–120 px）。\n"
@@ -770,7 +764,6 @@ const HelpTip* HelpFor(int hit, int mode = -1)
     case kGpuRealtime: return &tipGpuRealtime;
     case kOpenLog: return &tipOpenLog;
     case kCheckUpdate: return &tipCheckUpdate;
-    case kDonateRankBtn: return &tipDonateRank;
     case kGitHubLink: return &tipGitHub;
     case kMore: return &tipMore;
     case kMuteNav: return &tipMute;
@@ -932,7 +925,6 @@ struct Panel {
     static constexpr UINT kScanDone = WM_APP + 21; // 后台扫描完成（PostMessage 回来）
     static constexpr UINT kBatchStep = WM_APP + 23; // 一键抓取：后台线程每抓完一个 PostMessage 一次
     static constexpr UINT kUpdateProgress = WM_APP + 24; // 更新下载进度：wParam=百分比，-1 隐藏
-    static constexpr UINT kDonorsRefresh = WM_APP + 77;  // 在线打赏榜拉取完成（donors.cpp）
 
     HWND hwnd = nullptr;
     HWND owner = nullptr;
@@ -955,18 +947,6 @@ struct Panel {
     ComPtr<ID2D1Bitmap> icon;
     bool iconTried = false;
 
-    // 打赏页二维码（RCDATA 内嵌 PNG 解码），按渲染目标缓存
-    ComPtr<ID2D1Bitmap> donateBmp_;
-    // 打赏榜头像（RCDATA 内嵌 PNG 解码），按渲染目标缓存
-    ComPtr<ID2D1Bitmap> supporterBmp_;
-    // 打赏榜皇冠 1~4 名（RCDATA 内嵌 PNG 解码），按渲染目标缓存
-    ComPtr<ID2D1Bitmap> crownBmp_[4];
-    int supporterBmpSize_ = 0;   // 已缓存的小鱼头像目标直径（px）
-    int crownBmpWidth_[4] = {};  // 已缓存的皇冠目标宽度（px）
-    ComPtr<ID2D1Bitmap> donorBmp_[9]; // 在线打赏榜各席位头像（按渲染目标缓存）
-    int donorBmpSize_[9] = {};
-    std::wstring donorBmpFile_[9];
-
     float s = 1.0f;      // DPI 缩放
     int W = 340, H = 436; // DIP
     bool dark = false;
@@ -976,7 +956,7 @@ struct Panel {
     D2D1_RECT_F rHelp{};     // 说明浮层的实际位置（点它只关浮层，不触发下面的控件）
 
     // 控件区域（DIP）
-    D2D1_RECT_F rClose{}, rMode[4]{}, rTest{}, rCustomPos{}, rSec{}, rSeg[4]{}, rOpenLog{}, rCheckUpdate{}, rDonateRank{}, rGitHubLink{}, rDonateLink{};
+    D2D1_RECT_F rClose{}, rMode[4]{}, rTest{}, rCustomPos{}, rSec{}, rSeg[4]{}, rOpenLog{}, rCheckUpdate{}, rGitHubLink{};
     // 样式页第 1 张大卡：四组「标题行 + 按钮行」，标题各占一行
     D2D1_RECT_F rTitleMode{}, rTitleTheme{}, rTitlePos{}, rTitleName{}, rTitleOpen{}, rTitlePopup{};
     D2D1_RECT_F rPopup[2]{};
@@ -1226,7 +1206,7 @@ struct Panel {
     static LRESULT CALLBACK Proc(HWND, UINT, WPARAM, LPARAM);
 };
 
-std::unique_ptr<Panel> g_settings, g_about, g_procs, g_principle, g_donate, g_donateRank, g_dashboard, g_dailyStats;
+std::unique_ptr<Panel> g_settings, g_about, g_procs, g_principle, g_dashboard, g_dailyStats;
 UpdateCheck g_updateCheck;
 DashboardProvider g_dashboardProvider;
 DashboardAction g_dashboardAction;
@@ -1241,8 +1221,8 @@ void PanelSize(int m, int& w, int& h)
     const bool tabbed =
         m == kSettings || m == kAdvanced || m == kMuted || m == kWatched || m == kContent || m == kAvatars ||
         m == kPrivacy || m == kSources || m == kAbout;
-    // 「实现原理」纯阅读页与打赏页原本就 480；其余设置页统一加到 480。
-    w = (tabbed || m == kAbout || m == kPrinciple || m == kDonate || m == kDonateRank || m == kDashboard || m == kDailyStats) ? 480 : 310;
+    // 「实现原理」纯阅读页与仪表盘/统计页固定 480；其余设置页也统一为 480。
+    w = (tabbed || m == kAbout || m == kPrinciple || m == kDashboard || m == kDailyStats) ? 480 : 310;
     // 「关注的会话」页比「不显示的会话」页高 56：多一张「只显示关注的会话」开关卡
     // 设置页第 3 栏是「消息显示时间 / 同屏张数 / 卡片位置」（128 + 12）；对应从更多设置选项页移除
     // 「悬停时不消失通知」从设置页挪到更多设置选项页：设置页 -36（640→604），更多页 +32（482→514）
@@ -1263,9 +1243,7 @@ void PanelSize(int m, int& w, int& h)
     case kAvatars: h = 580; break;   // 说明卡 + 会话列表 + 灰字 + 三个按钮
     case kPrivacy: h = 580; break;   // 通知显示内容（3 个开关）
     case kSources: h = 580; break;   // 识别按钮 + 实例列表 + 标题/选图/删除
-    case kDonate: h = 392; break;    // 说明页同款版式：卡片 + 文案 + 分隔线 + 二维码
-    case kDonateRank: h = 400; break; // 打赏榜：两行圆形头像 + 皇冠 + 底部致谢
-    case kAbout: h = 580; break;     // 关于：Tab 页统一高度，含实现原理说明 + 版本链接 + 三按钮
+    case kAbout: h = 580; break;     // 关于：Tab 页统一高度，含实现原理说明 + 版本链接 + 两按钮
     case kDashboard: h = 378; break; // 仪表盘：状态卡（约 156）+ 控制卡片（通知分段 + 两按钮，标题已删）
     case kDailyStats: h = 452; break; // 每日统计：视图切换 + 数据/范围切换 + 图表区
     default: h = 288; break;
@@ -1285,8 +1263,6 @@ void TitleOf(int m, const wchar_t*& title)
     case kAvatars: title = L"头像"; break;
     case kPrivacy: title = L"通知"; break;
     case kSources: title = L"来源"; break;
-    case kDonate: title = L"打赏"; break;
-    case kDonateRank: title = L"打赏榜"; break;
     case kDashboard: title = L"微信消息通知"; break;
     case kDailyStats: title = L"消息统计"; break;
     default: title = L"关于"; break;
@@ -1570,22 +1546,12 @@ void Panel::Layout()
     if (mode == kAbout) {
         // 项目主页链接：版本/作者行下方，与正文左对齐，点击用浏览器打开。
         rGitHubLink = D2D1::RectF(cardX + 14, 398, cardX + 14 + 300, 416);
-        // 底部三按钮同一行（打开日志目录 / 检查更新 / 打赏榜），卡片内左右各留 12，间距 10。
-        const float by = float(H - 58), bw = (cardW - 44) / 3;
+        // 底部两按钮同一行（打开日志目录 / 检查更新），卡片内左右各留 12，间距 10。
+        const float by = float(H - 58), bw = (cardW - 34) / 2;
         rOpenLog = D2D1::RectF(cardX + 12, by, cardX + 12 + bw, by + 36);
         rCheckUpdate = D2D1::RectF(cardX + 22 + bw, by, cardX + 22 + 2 * bw, by + 36);
-        rDonateRank = D2D1::RectF(cardX + 32 + 2 * bw, by, cardX + 32 + 3 * bw, by + 36);
         return;
     }
-
-    if (mode == kDonateRank) {
-        // 底部致谢文字命中区（无按钮外观，稍放宽便于点击）
-        rDonateLink = D2D1::RectF(cardX, float(H) - 50, cardX + cardW, float(H) - 22);
-        return;
-    }
-
-    if (mode == kDonate) // 纯展示页：头版 + 文案 + 二维码，没有任何控件
-        return;
 
     if (mode == kDailyStats) {
         // 顶部一行：3 个视图按钮（柱状 / 趋势 / 热力）——参考图分段风格：整块灰底 + 选中白格
@@ -2919,17 +2885,8 @@ int Panel::HitTest(float x, float y) const
             return kOpenLog;
         if (InRect(rCheckUpdate, x, y))
             return kCheckUpdate;
-        if (InRect(rDonateRank, x, y))
-            return kDonateRankBtn;
         return kNone;
     }
-    if (mode == kDonateRank) {
-        if (InRect(rDonateLink, x, y))
-            return kDonateLink;
-        return kNone;
-    }
-    if (mode == kDonate) // 打赏页没有控件，只有关闭按钮
-        return kNone;
     if (mode == kAvatars) {
         if (InRect(rSearchBtn, x, y))
             return kSearch;
@@ -3138,7 +3095,7 @@ int Panel::HitTestHelp(float x, float y) const
     const int direct = HitTest(x, y);
     if (direct != kNone)
         return direct;
-    if (mode == kAbout || mode == kPrinciple || mode == kDonateRank)
+    if (mode == kAbout || mode == kPrinciple)
         return kNone;
 
     const float left = ContentX(), rightEdge = float(W - 16);
@@ -3345,8 +3302,6 @@ D2D1_RECT_F Panel::RectOfHit(int hit) const
     case kOpenLog: return rOpenLog;
     case kCheckUpdate: return rCheckUpdate;
     case kGitHubLink: return rGitHubLink;
-    case kDonateRankBtn: return rDonateRank;
-    case kDonateLink: return rDonateLink;
     case kMore: return rMore;
     case kBack: return rBack;
     case kCardsField: return rCards;
@@ -3592,16 +3547,6 @@ void Panel::Paint()
         avatarBmps_.clear();
         icon.Reset();
         iconTried = false;
-        donateBmp_.Reset();
-        supporterBmp_.Reset();
-        supporterBmpSize_ = 0;
-        for (auto& c : crownBmp_) c.Reset();
-        std::fill(std::begin(crownBmpWidth_), std::end(crownBmpWidth_), 0);
-        for (int i = 0; i < 9; ++i) {
-            donorBmp_[i].Reset();
-            donorBmpSize_[i] = 0;
-            donorBmpFile_[i].clear();
-        }
     }
 
     const Palette p = dark ? DarkPalette() : LightPalette();
@@ -4178,7 +4123,7 @@ void Panel::Paint()
             Text(L"通知 " + std::to_wstring(h.done), tx + 26, ty + 55, TW - 36, 18, fSmall.Get(), text.Get());
         }
     } else if (mode == kAbout) {
-        // 关于页：正文照搬「实现原理」，版本/作者/项目主页下移；底部三按钮（含打赏榜）。
+        // 关于页：正文照搬「实现原理」，版本/作者/项目主页下移；底部两按钮。
         const float cardX = ContentX(), cardW = ContentW();
         const float cardTop = 64, cardH = float(H) - cardTop - 16;
         rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cardX, cardTop, cardX + cardW, cardTop + cardH), 8, 8),
@@ -4220,7 +4165,7 @@ void Panel::Paint()
         };
         bullet(L"只能获取当前窗口内看得见的会话。", L"（行数随窗口高度变化）", false);
         bullet(L"注意置顶会话不要超过窗口的高度。", L"（减少置顶或拉高窗口）", false);
-        bullet(L"读取不到会话列表无法弹出通知时。", L"（托盘图标右键-修复读不到会话...）", true);
+        bullet(L"请保持微信窗口打开，不要最小化或收进托盘。", L"（否则可能读不到会话，通知不会弹出）", true);
 
         // 分隔线 + 版本/作者 + 项目主页链接：与上方分隔线前后留白一致
         y += sepBefore;
@@ -4233,7 +4178,7 @@ void Panel::Paint()
         Text(std::wstring(L"版本 v") + WCN_VERSION_WSTR, left, y, 170, 18, fSmall.Get(), text.Get());
         Text(L"作者：阿阿阿默〃", left, y, textW, 18, fSmall.Get(), sub.Get(), DWRITE_TEXT_ALIGNMENT_TRAILING);
         {
-            const std::wstring url = L"github.com/Amo-1212/wechat-notify-pc";
+            const std::wstring url = L"github.com/ForehandTopSpin/wechat-notify-pc";
             ComPtr<ID2D1SolidColorBrush> linkBrush;
             rt->CreateSolidColorBrush(hover == kGitHubLink ? D2D1::ColorF(0.30f, 0.62f, 1.0f)
                                                           : D2D1::ColorF(0.12f, 0.45f, 0.90f),
@@ -4248,7 +4193,7 @@ void Panel::Paint()
             }
         }
 
-        // 底部三按钮：打开日志目录 / 检查更新 / 打赏榜
+        // 底部两按钮：打开日志目录 / 检查更新
         auto btn = [&](const D2D1_RECT_F& r, const std::wstring& label, bool hot) {
             rt->FillRoundedRectangle(D2D1::RoundedRect(r, 8, 8), hot ? ctrlBg.Get() : card.Get());
             rt->DrawRoundedRectangle(D2D1::RoundedRect(r, 8, 8), border.Get(), 1.0f);
@@ -4257,7 +4202,6 @@ void Panel::Paint()
         };
         btn(rOpenLog, L"打开日志目录", hover == kOpenLog);
         btn(rCheckUpdate, checkUpdatePhase_ == 1 ? L"检查中…" : L"检查更新", hover == kCheckUpdate);
-        btn(rDonateRank, L"打赏榜", hover == kDonateRankBtn);
 
         // 状态行：检查结果就地显示在按钮上方，两行自动折行，不再弹系统 MessageBox。
         if (!updateStatus_.empty()) {
@@ -4292,255 +4236,6 @@ void Panel::Paint()
             }
         }
 
-    } else if (mode == kDonateRank) {
-        // 打赏榜：目前只放支持者圆角头像 50×50 + 头像下方名字（RCDATA 内嵌 PNG，单文件分发）
-        const float cardX = pad, cardW = float(W) - pad * 2;
-        const float cardTop = 64, cardH = float(H) - cardTop - 16;
-        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cardX, cardTop, cardX + cardW, cardTop + cardH), 8, 8),
-                                 card.Get());
-        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cardX, cardTop, cardX + cardW, cardTop + cardH), 8, 8),
-                                 border.Get(), 1.0f);
-
-        // 解码 RCDATA 内嵌 PNG 并用 WIC HighQualityCubic 预缩到目标像素（避免 D2D 实时缩放锯齿）
-        auto loadPng = [&](UINT id, ComPtr<ID2D1Bitmap>& out, int& cachedKey, int targetW, const wchar_t* what) {
-            if (out && cachedKey == targetW) return;
-            out.Reset();
-            cachedKey = targetW;
-            if (!wic || !rt || targetW <= 0) return;
-            if (HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(id), RT_RCDATA)) {
-                if (HGLOBAL glob = LoadResource(nullptr, res)) {
-                    BYTE* data = static_cast<BYTE*>(LockResource(glob));
-                    const DWORD size = SizeofResource(nullptr, res);
-                    ComPtr<IWICStream> stream;
-                    ComPtr<IWICBitmapDecoder> decoder;
-                    ComPtr<IWICBitmapFrameDecode> frame;
-                    ComPtr<IWICBitmapScaler> scaler;
-                    ComPtr<IWICFormatConverter> converter;
-                    ComPtr<ID2D1Bitmap> bmp;
-                    if (data && size && SUCCEEDED(wic->CreateStream(stream.GetAddressOf())) && stream &&
-                        SUCCEEDED(stream->InitializeFromMemory(data, size)) &&
-                        SUCCEEDED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand,
-                                                               decoder.GetAddressOf())) &&
-                        decoder && SUCCEEDED(decoder->GetFrame(0, frame.GetAddressOf())) && frame) {
-                        IWICBitmapSource* src = frame.Get();
-                        UINT fw = 0, fh = 0;
-                        frame->GetSize(&fw, &fh);
-                        if (fw > 0 && fh > 0 && static_cast<UINT>(targetW) != fw) {
-                            const UINT tw = static_cast<UINT>(targetW);
-                            const UINT th = std::max(1U, static_cast<UINT>(std::lround(
-                                static_cast<double>(fh) * tw / fw)));
-                            if (SUCCEEDED(wic->CreateBitmapScaler(scaler.GetAddressOf())) &&
-                                SUCCEEDED(scaler->Initialize(frame.Get(), tw, th,
-                                                             WICBitmapInterpolationModeHighQualityCubic)))
-                                src = scaler.Get();
-                        }
-                        if (SUCCEEDED(wic->CreateFormatConverter(converter.GetAddressOf())) && converter &&
-                            SUCCEEDED(converter->Initialize(src, GUID_WICPixelFormat32bppPBGRA,
-                                                            WICBitmapDitherTypeNone, nullptr, 0.0,
-                                                            WICBitmapPaletteTypeCustom))) {
-                            const D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
-                                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-                                96.0f, 96.0f);
-                            rt->CreateBitmapFromWicBitmap(converter.Get(), &props, bmp.GetAddressOf());
-                        }
-                    }
-                    if (bmp) out = bmp;
-                    else Log(L"panel: 打赏榜%s解码失败", what);
-                }
-            }
-        };
-        // 从本地缓存文件加载在线头像，同样用 WIC HighQualityCubic 预缩
-        auto loadFilePng = [&](const std::wstring& path, ComPtr<ID2D1Bitmap>& out, int targetW,
-                               const wchar_t* what) {
-            out.Reset();
-            if (!wic || !rt || targetW <= 0 || path.empty()) return;
-            ComPtr<IWICBitmapDecoder> decoder;
-            ComPtr<IWICBitmapFrameDecode> frame;
-            ComPtr<IWICBitmapScaler> scaler;
-            ComPtr<IWICFormatConverter> converter;
-            ComPtr<ID2D1Bitmap> bmp;
-            if (SUCCEEDED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
-                                                         WICDecodeMetadataCacheOnDemand,
-                                                         decoder.GetAddressOf())) &&
-                decoder && SUCCEEDED(decoder->GetFrame(0, frame.GetAddressOf())) && frame) {
-                IWICBitmapSource* src = frame.Get();
-                UINT fw = 0, fh = 0;
-                frame->GetSize(&fw, &fh);
-                if (fw > 0 && fh > 0 && static_cast<UINT>(targetW) != fw) {
-                    const UINT tw = static_cast<UINT>(targetW);
-                    const UINT th = std::max(1U, static_cast<UINT>(std::lround(
-                        static_cast<double>(fh) * tw / fw)));
-                    if (SUCCEEDED(wic->CreateBitmapScaler(scaler.GetAddressOf())) &&
-                        SUCCEEDED(scaler->Initialize(frame.Get(), tw, th,
-                                                     WICBitmapInterpolationModeHighQualityCubic)))
-                        src = scaler.Get();
-                }
-                if (SUCCEEDED(wic->CreateFormatConverter(converter.GetAddressOf())) && converter &&
-                    SUCCEEDED(converter->Initialize(src, GUID_WICPixelFormat32bppPBGRA,
-                                                    WICBitmapDitherTypeNone, nullptr, 0.0,
-                                                    WICBitmapPaletteTypeCustom))) {
-                    const D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
-                        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-                        96.0f, 96.0f);
-                    rt->CreateBitmapFromWicBitmap(converter.Get(), &props, bmp.GetAddressOf());
-                }
-            }
-            if (bmp) out = bmp;
-            else Log(L"panel: 打赏榜%s解码失败：%s", what, path.c_str());
-        };
-        const UINT crownIds[4] = { IDR_CROWN1_PNG, IDR_CROWN2_PNG, IDR_CROWN3_PNG, IDR_CROWN4_PNG };
-
-        // 按宽度等比预缩皇冠后 1:1 绘制（保持透明背景、无实时缩放锯齿）
-        auto drawCrown = [&](int idx, float cx, float bottom, float targetW) {
-            loadPng(crownIds[idx], crownBmp_[idx], crownBmpWidth_[idx],
-                    static_cast<int>(std::lround(targetW)), L"皇冠");
-            ID2D1Bitmap* bmp = crownBmp_[idx].Get();
-            if (!bmp) return;
-            const D2D1_SIZE_F sz = bmp->GetSize();
-            const float x = cx - sz.width / 2, y = bottom - sz.height;
-            ComPtr<ID2D1BitmapBrush> bb;
-            const D2D1_BITMAP_BRUSH_PROPERTIES bbp =
-                D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP);
-            const D2D1_BRUSH_PROPERTIES bp = D2D1::BrushProperties();
-            if (SUCCEEDED(rt->CreateBitmapBrush(bmp, &bbp, &bp, bb.GetAddressOf()))) {
-                bb->SetTransform(D2D1::Matrix3x2F::Translation(x, y));
-                rt->FillRectangle(D2D1::RectF(x, y, x + sz.width, y + sz.height), bb.Get());
-            }
-        };
-        // 在线榜单（拉取失败时自动用内嵌默认榜，始终 9 项）
-        const auto snap = wcn::donors::Get();
-        // 圆形头像（在线头像 / 内嵌小鱼 / 人形占位）+ 戴在头像上的皇冠 + 下方居中名字
-        auto drawSeat = [&](int rank, float cx, float avatarTop, float d, int crownIdx,
-                            float crownW, float crownBottom, float nameY, float silDy = 0.0f) {
-            const auto& seat = snap.seats[rank - 1];
-            const bool occupied = !seat.name.empty() || !seat.avatar.empty();
-            const std::wstring label = seat.name.empty() ? L"虚以待位" : seat.name;
-            const float cy = avatarTop + d / 2;
-            const D2D1_ELLIPSE el = D2D1::Ellipse(D2D1::Point2F(cx, cy), d / 2, d / 2);
-            const int tw = static_cast<int>(std::lround(d));
-            ID2D1Bitmap* bmp = nullptr;
-            if (!seat.avatar.empty()) {
-                const std::wstring path = wcn::donors::AvatarPath(seat.avatar);
-                if (!path.empty()) {
-                    if (donorBmpFile_[rank - 1] != path || donorBmpSize_[rank - 1] != tw) {
-                        loadFilePng(path, donorBmp_[rank - 1], tw, L"在线头像");
-                        donorBmpFile_[rank - 1] = donorBmp_[rank - 1] ? path : std::wstring{};
-                        donorBmpSize_[rank - 1] = donorBmp_[rank - 1] ? tw : 0;
-                    }
-                    bmp = donorBmp_[rank - 1].Get();
-                }
-            } else if (seat.name == L"小鱼") {
-                loadPng(IDR_SUPPORTER_PNG, supporterBmp_, supporterBmpSize_, tw, L"头像");
-                bmp = supporterBmp_.Get();
-            }
-            if (bmp) {
-                const D2D1_SIZE_F sz = bmp->GetSize();
-                const float x = cx - sz.width / 2, y = cy - sz.height / 2;
-                ComPtr<ID2D1BitmapBrush> bb;
-                const D2D1_BITMAP_BRUSH_PROPERTIES bbp =
-                    D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP);
-                const D2D1_BRUSH_PROPERTIES bp = D2D1::BrushProperties();
-                if (SUCCEEDED(rt->CreateBitmapBrush(bmp, &bbp, &bp, bb.GetAddressOf()))) {
-                    bb->SetTransform(D2D1::Matrix3x2F::Translation(x, y));
-                    rt->FillEllipse(el, bb.Get());
-                }
-            } else {
-                // 圆形人占位：浅灰圆底 + 头/肩剪影
-                rt->FillEllipse(el, ctrlBg.Get());
-                rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy - d * 0.13f + silDy),
-                                              d * 0.145f, d * 0.145f), sub.Get());
-                rt->FillRoundedRectangle(
-                    D2D1::RoundedRect(D2D1::RectF(cx - d * 0.26f, cy + d * 0.06f + silDy,
-                                                  cx + d * 0.26f, cy + d * 0.36f + silDy),
-                                      d * 0.15f, d * 0.15f), sub.Get());
-            }
-            rt->DrawEllipse(el, border.Get(), 1.0f);
-            // 皇冠像帽子戴在头像上：底边轻压头像上沿，切角自然衔接，下方不留空隙
-            drawCrown(crownIdx, cx, crownBottom, crownW);
-            Text(label.c_str(), cx - (d + 40) / 2, nameY, d + 40, 18, fSmall.Get(),
-                 occupied ? text.Get() : sub.Get(), DWRITE_TEXT_ALIGNMENT_CENTER);
-        };
-
-        const float cx = cardX + cardW / 2;
-        const float row1NameY = cardTop + 146;
-        // 第一行 3 位：中间最大（crown-1 宽80），左 crown-2 宽55，右 crown-3 宽48
-        drawSeat(2, cx - 126, cardTop + 88, 56, 1, 55, cardTop + 97, row1NameY, -4.0f);
-        drawSeat(3, cx + 126, cardTop + 88, 56, 2, 48, cardTop + 97, row1NameY, -4.0f);
-        drawSeat(1, cx,       cardTop + 70, 72, 0, 80, cardTop + 85, row1NameY);
-        // 第二行 6 位：一样大，统一 crown-4 宽30
-        const float row2NameY = cardTop + 244;
-        for (int i = 0; i < 6; ++i)
-            drawSeat(4 + i, cx + (i - 2.5f) * 73, cardTop + 191, 46, 3, 30, cardTop + 197,
-                     row2NameY, 2.0f);
-
-        // 致谢灰字：水平居中、底端对齐卡片底部；纯文字可点，跳转到打赏页（不做按钮外观）
-        Text(L"每一份支持都是我更新的动力，非常感谢!", cardX, cardTop + cardH - 30,
-             cardW, 20, fSmall.Get(), hover == kDonateLink ? text.Get() : sub.Get(),
-             DWRITE_TEXT_ALIGNMENT_CENTER);
-    } else if (mode == kDonate) {
-        // 打赏页：版式照搬「实现原理」（宽 480 卡片 + 正文 + 分隔线），文案替换 + 二维码
-        const float cardX = pad, cardW = float(W) - pad * 2;
-        const float cardTop = 64, cardH = float(H) - cardTop - 16;
-        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cardX, cardTop, cardX + cardW, cardTop + cardH), 8, 8),
-                                 card.Get());
-        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cardX, cardTop, cardX + cardW, cardTop + cardH), 8, 8),
-                                 border.Get(), 1.0f);
-
-        const float left = cardX + 20, textW = cardW - 40;
-        const float lineH = 25; // 14px 正文行高，与说明页一致
-        float y = cardTop + 20;
-
-        Text(L"如果这个小工具帮到了你，欢迎对作者进行打赏，", left, y, textW, lineH, fBody.Get(), text.Get());
-        y += lineH;
-        Text(L"你的支持是我继续更新的动力。", left, y, textW, lineH, fBody.Get(), text.Get());
-        y += lineH + 14;
-
-        // 细分隔线（说明页同款）
-        {
-            ComPtr<ID2D1SolidColorBrush> line;
-            rt->CreateSolidColorBrush(p.border, line.GetAddressOf());
-            rt->DrawLine(D2D1::Point2F(left, y), D2D1::Point2F(left + textW, y), line.Get(), 1.0f);
-            y += 18;
-        }
-
-        // 打赏码：RCDATA 内嵌 PNG，按渲染目标缓存；等比缩放居中放进卡片
-        if (!donateBmp_ && wic && rt) {
-            if (HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(IDR_DONATE_PNG), RT_RCDATA)) {
-                if (HGLOBAL glob = LoadResource(nullptr, res)) {
-                    BYTE* data = static_cast<BYTE*>(LockResource(glob)); // 资源数据随进程存活，解码期间一直有效
-                    const DWORD size = SizeofResource(nullptr, res);
-                    ComPtr<IWICStream> stream;
-                    ComPtr<IWICBitmapDecoder> decoder;
-                    ComPtr<IWICBitmapFrameDecode> frame;
-                    ComPtr<IWICFormatConverter> converter;
-                    ComPtr<ID2D1Bitmap> bmp;
-                    if (data && size && SUCCEEDED(wic->CreateStream(stream.GetAddressOf())) && stream &&
-                        SUCCEEDED(stream->InitializeFromMemory(data, size)) &&
-                        SUCCEEDED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand,
-                                                               decoder.GetAddressOf())) &&
-                        decoder && SUCCEEDED(decoder->GetFrame(0, frame.GetAddressOf())) && frame &&
-                        SUCCEEDED(wic->CreateFormatConverter(converter.GetAddressOf())) && converter &&
-                        SUCCEEDED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA,
-                                                        WICBitmapDitherTypeNone, nullptr, 0.0,
-                                                        WICBitmapPaletteTypeCustom))) {
-                        const D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
-                            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-                        rt->CreateBitmapFromWicBitmap(converter.Get(), &props, bmp.GetAddressOf());
-                    }
-                    if (bmp)
-                        donateBmp_ = bmp;
-                    else
-                        Log(L"panel: 打赏码解码失败");
-                }
-            }
-        }
-        if (donateBmp_) {
-            const D2D1_SIZE_F sz = donateBmp_->GetSize();
-            const float drawW = std::min(360.0f, textW);
-            const float drawH = drawW * sz.height / std::max(1.0f, sz.width);
-            const float x = cardX + (cardW - drawW) / 2;
-            rt->DrawBitmap(donateBmp_.Get(), D2D1::RectF(x, y, x + drawW, y + drawH));
-        }
     } else if (mode == kPrinciple) {
         // 纯说明页：14px 正文 + 12px 补充说明，手动断行（Text() 是 NO_WRAP）。
         // 宽 480、卡内左右各 20，正文可用 408；14px 一行最多 28 个汉字，写文案时按这个数字断。
@@ -4585,8 +4280,8 @@ void Panel::Paint()
         };
         bullet(L"会话列表是虚拟列表，只能获取到当前窗口内看得见的那几条。", L"（行数随窗口高度变化）", false);
         bullet(L"所以使用时置顶的会话不要超过当前窗口的高度。", L"（减少置顶或拉高窗口）", false);
-        bullet(L"部分电脑上会读取不到会话列表，导致程序无法弹出通知。",
-               L"（托盘右键 →「修复读不到会话…」，打完重启微信）", true);
+        bullet(L"请保持微信窗口打开，不要最小化或收进托盘。",
+               L"（否则可能读不到会话，通知不会弹出）", true);
     } else if (mode == kAdvanced) {
         const float cardX = ContentX(), cardW = ContentW();
         auto drawCard = [&](float y, float h) {
@@ -4731,9 +4426,9 @@ void Panel::Paint()
         if (rows_.empty()) {
             Text(L"还没有可列出的会话", cardX, rMuteCard.top + 18, cardW, 24, fBody.Get(), text.Get(),
                  DWRITE_TEXT_ALIGNMENT_CENTER);
-            Text(L"请右键托盘图标点击修复读不到会话", cardX, rMuteCard.top + 42, cardW, 20, fSmall.Get(),
+            Text(L"请保持微信窗口打开，不要最小化或收进托盘", cardX, rMuteCard.top + 42, cardW, 20, fSmall.Get(),
                  sub.Get(), DWRITE_TEXT_ALIGNMENT_CENTER);
-            Text(L"打补丁后强制开启无障碍阅读", cardX, rMuteCard.top + 62, cardW, 20, fSmall.Get(), sub.Get(),
+            Text(L"并滚动一次微信会话列表后重试", cardX, rMuteCard.top + 62, cardW, 20, fSmall.Get(), sub.Get(),
                  DWRITE_TEXT_ALIGNMENT_CENTER);
         } else {
             for (int i = 0; i < int(rMuteRow.size()); ++i) {
@@ -5583,16 +5278,6 @@ void Panel::Paint()
         icon.Reset();
         iconTried = false;
         avatarBmps_.clear();
-        donateBmp_.Reset();
-        supporterBmp_.Reset();
-        supporterBmpSize_ = 0;
-        for (auto& c : crownBmp_) c.Reset();
-        std::fill(std::begin(crownBmpWidth_), std::end(crownBmpWidth_), 0);
-        for (int i = 0; i < 9; ++i) {
-            donorBmp_[i].Reset();
-            donorBmpSize_[i] = 0;
-            donorBmpFile_[i].clear();
-        }
         Log(L"panel: EndDraw 失败 0x%08X，重建渲染目标", hr);
     }
     // HwndRenderTarget 是整块提交的，会把上面的 EDIT 子窗口一起盖掉（换页回来昵称框变空白、
@@ -5720,10 +5405,10 @@ void Panel::DrawHelp(const Palette& p)
         top = anchor.top - 10 - boxH;
     top = std::clamp(top, 12.0f, std::max(12.0f, float(H) - 12 - boxH));
     // 横向避让：气泡右缘不越过锚点（开关列）左界 -16，正对开关下方时不遮下一行的开关。
-    // 关于页三个按钮在右下角，正文气泡较宽：沿按钮左缘靠右放，尖角才会落到按钮上（否则气泡贴最左，尖角被
+    // 关于页两个按钮在右下角，正文气泡较宽：沿按钮左缘靠右放，尖角才会落到按钮上（否则气泡贴最左，尖角被
     // clamp 到气泡右端，离按钮很远——就是「检查更新」说明错位的原因）。
     float bx = ContentX();
-    const bool aboutButton = helpHit == kOpenLog || helpHit == kCheckUpdate || helpHit == kDonateRankBtn;
+    const bool aboutButton = helpHit == kOpenLog || helpHit == kCheckUpdate;
     if (aboutButton)
         bx = std::clamp(anchor.left - 8, ContentX(), std::max(ContentX(), float(W) - 16 - boxW));
     else if (bx + boxW > anchor.left - 16)
@@ -5992,8 +5677,7 @@ void Panel::OnMouseMove(int px, int py)
                       (hit >= kHeatRecv && hit <= kHeatNextMon) ||
                       (hit >= kCalPrev && hit <= kCalCancel) ||
                       hit == kCardAvatarBtn || hit == kGpuRealtime ||
-                      hit == kOpenLog || hit == kCheckUpdate || hit == kDonateRankBtn || hit == kGitHubLink ||
-                      hit == kDonateLink ||
+                      hit == kOpenLog || hit == kCheckUpdate || hit == kGitHubLink ||
                       hit == kMuteNav || hit == kWatchNav ||
                       hit == kAddKeyword || hit == kWatchOnly || hit == kCountRefresh || hit == kListScroll ||
                       hit == kAvatarOpenDir || hit == kAvatarGrabAll || hit == kAvatarClear ||
@@ -6603,7 +6287,7 @@ void Panel::OnUp(int px, int py)
             ApplyDwm();
             if (changed) changed(st);
             // 已打开的独立页面同步切换主题
-            for (Panel* q : {g_about.get(), g_donate.get(), g_donateRank.get(), g_principle.get(),
+            for (Panel* q : {g_about.get(), g_principle.get(),
                              g_dashboard.get(), g_dailyStats.get()}) {
                 if (q && q->hwnd) {
                     q->st.theme = theme;
@@ -6851,13 +6535,7 @@ void Panel::OnUp(int px, int py)
         ShellExecuteW(nullptr, L"open", AppDataDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         break;
     case kGitHubLink:
-        ShellExecuteW(nullptr, L"open", L"https://github.com/Amo-1212/wechat-notify-pc", nullptr, nullptr, SW_SHOWNORMAL);
-        break;
-    case kDonateRankBtn:
-        OpenDonateRank(hwnd);
-        break;
-    case kDonateLink:
-        OpenDonate(hwnd);
+        ShellExecuteW(nullptr, L"open", L"https://github.com/ForehandTopSpin/wechat-notify-pc", nullptr, nullptr, SW_SHOWNORMAL);
         break;
     case kCheckUpdate:
         if (checkUpdatePhase_ == 1)
@@ -7645,14 +7323,6 @@ LRESULT CALLBACK Panel::Proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         self->updateProgress_ = int(wParam);
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
-    case Panel::kDonorsRefresh:
-        for (int i = 0; i < 9; ++i) {
-            self->donorBmp_[i].Reset();
-            self->donorBmpFile_[i].clear();
-            self->donorBmpSize_[i] = 0;
-        }
-        InvalidateRect(hwnd, nullptr, FALSE);
-        return 0;
     case Panel::kScanDone: {
         std::vector<std::wstring> names;
         {
@@ -8104,35 +7774,6 @@ void OpenAbout(HWND owner)
     }
 }
 
-void OpenDonate(HWND owner)
-{
-    if (g_donate && g_donate->hwnd) {
-        SetForegroundWindow(g_donate->hwnd);
-        return;
-    }
-    g_donate = std::make_unique<Panel>();
-    if (!g_donate->Create(kDonate, owner, StandaloneSettings(), nullptr, {}, {}, {})) {
-        g_donate.reset();
-        Log(L"panel: 创建打赏窗口失败");
-    }
-}
-
-void OpenDonateRank(HWND owner)
-{
-    if (g_donateRank && g_donateRank->hwnd) {
-        SetForegroundWindow(g_donateRank->hwnd);
-        wcn::donors::RequestRefresh(g_donateRank->hwnd);
-        return;
-    }
-    g_donateRank = std::make_unique<Panel>();
-    if (!g_donateRank->Create(kDonateRank, owner, StandaloneSettings(), nullptr, {}, {}, {})) {
-        g_donateRank.reset();
-        Log(L"panel: 创建打赏榜窗口失败");
-        return;
-    }
-    wcn::donors::RequestRefresh(g_donateRank->hwnd);
-}
-
 void OpenPrinciple(HWND owner)
 {
     if (g_principle && g_principle->hwnd) {
@@ -8165,7 +7806,7 @@ void OpenProcs(HWND owner, const std::vector<std::wstring>& initial, SettingsCha
 bool PanelsOpen()
 {
     return (g_settings && g_settings->hwnd) || (g_about && g_about->hwnd) || (g_procs && g_procs->hwnd) ||
-           (g_principle && g_principle->hwnd) || (g_donateRank && g_donateRank->hwnd) ||
+           (g_principle && g_principle->hwnd) ||
            (g_dashboard && g_dashboard->hwnd) || (g_dailyStats && g_dailyStats->hwnd);
 }
 
@@ -8179,8 +7820,6 @@ void CloseAllPanels()
         g_procs->Close();
     if (g_principle && g_principle->hwnd)
         g_principle->Close();
-    if (g_donateRank && g_donateRank->hwnd)
-        g_donateRank->Close();
     if (g_dashboard && g_dashboard->hwnd)
         g_dashboard->Close();
     if (g_dailyStats && g_dailyStats->hwnd)

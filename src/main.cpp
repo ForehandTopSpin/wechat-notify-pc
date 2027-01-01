@@ -8,7 +8,6 @@
 #include "toast.h"
 #include "traymenu.h"
 #include "uia_reader.h"
-#include "a11y_panel.h"
 #include "update.h"
 
 #include <windows.h>
@@ -35,8 +34,8 @@ namespace {
 
 constexpr UINT kTrayMessage = wcn::kTrayCallback;
 constexpr UINT kMenuPause = 1, kMenuSettings = 2, kMenuExit = 4, kMenuTest = 5, kMenuAbout = 6,
-               kMenuConfig = 7, kMenuDiag = 8, kMenuProcs = 9, kMenuA11yPatch = 10, kMenuPrinciple = 11,
-               kMenuDonate = 12, kMenuStackPaging = 13, kMenuStackDemo = 14,
+               kMenuConfig = 7, kMenuDiag = 8, kMenuProcs = 9, kMenuPrinciple = 11,
+               kMenuStackPaging = 13, kMenuStackDemo = 14,
                kMenuDailyStats = 15;
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kRunValue[] = L"WeChatNotify";
@@ -1437,24 +1436,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         return 0;
     }
 
-    // 补丁面板的提权子进程（B）：--a11y-elevated patch|restore [路径] --a11y-out=<文件>
-    // 面板撞 err=5 时用 UAC 拉起的管理员实例：只跑补丁操作、写结果文件、立即退出。
-    // 必须放在自动降权 / 单实例 / 托盘创建之前，否则降权后照样写不了受保护目录。
-    if (std::ranges::find(args, L"--a11y-elevated") != args.end()) {
-        std::wstring outFile;
-        std::vector<std::wstring> a11yArgs;
-        for (auto& a : args) {
-            if (a == L"--a11y-elevated")
-                continue;
-            if (a.rfind(L"--a11y-out=", 0) == 0) {
-                outFile = a.substr(11);
-                continue;
-            }
-            a11yArgs.push_back(a);
-        }
-        return A11yElevatedMain(a11yArgs, outFile);
-    }
-
     // 提权实例收不到托盘点击（UIPI），先自动降回普通权限再跑。
     const bool asUser = std::ranges::find(args, L"--as-user") != args.end();
     if (!asUser && !demo && !dump && IsElevated()) {
@@ -2164,17 +2145,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     };
     wcn::SetDashboardAction([&](int id) {
         if (id == 0) {
-            // 启动通知：先确认会话列表是否读到。读不到就弹「请修复读不到会话」。
-            const bool hasRows = reader && !reader->Snapshot().empty();
-            if (!hasRows) {
-                wcn::ShowDashboardConfirm(L"请修复读不到会话",
-                    {L"当前没有读取到微信会话列表，通知可能无法弹出。", L"请点「修复」打开无障碍补丁面板。"},
-                    L"修复", L"取消", [&](bool yes) {
-                        if (yes)
-                            ShowA11yPanel(GetModuleHandleW(nullptr));
-                    });
-                return;
-            }
+            // 读不到会话时也允许开始监听：闪烁兜底通道仍可能收到通知。
+            if (!reader || reader->Snapshot().empty())
+                wcn::Log(L"notify: 启动通知时会话列表为空，稍后重试读取");
             setPaused(false);
         } else if (id == 1) {
             setPaused(true);
@@ -2239,31 +2212,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         std::ranges::find(args, L"--avatars") == args.end() &&
         std::ranges::find(args, L"--sources") == args.end() &&
         std::ranges::find(args, L"--about") == args.end() &&
-        std::ranges::find(args, L"--donate") == args.end() &&
         std::ranges::find(args, L"--principle") == args.end() &&
-        std::ranges::find(args, L"--a11y") == args.end() &&
         std::ranges::find(args, L"--daily") == args.end();
     if ((!demo && !demoStack && noPanelArg) ||
         std::ranges::find(args, L"--dashboard") != args.end())
         wcn::OpenDashboard(tray.hwnd);
     if (std::ranges::find(args, L"--about") != args.end())
         wcn::OpenAbout(tray.hwnd);
-    if (std::ranges::find(args, L"--donate") != args.end())
-        wcn::OpenDonate(tray.hwnd);
     if (std::ranges::find(args, L"--principle") != args.end())
         wcn::OpenPrinciple(tray.hwnd);
-    if (std::ranges::find(args, L"--a11y") != args.end())
-        ShowA11yPanel(instance);
     // 自检：每日消息统计面板（独立窗口）
     if (std::ranges::find(args, L"--daily") != args.end())
         wcn::OpenDailyStats(tray.hwnd);
-    // 自检用：强制弹出「没有检测到会话」确认框（与仪表盘点「启动通知」读不到会话时同一段）。
-    if (std::ranges::find(args, L"--test-no-session") != args.end()) {
-        wcn::OpenDashboard(tray.hwnd);
-        wcn::ShowDashboardConfirm(L"请修复读不到会话",
-            {L"当前没有读取到微信会话列表，通知可能无法弹出。", L"请点「修复」打开无障碍补丁面板。"},
-            L"修复", L"取消", [](bool) {});
-    }
 
     int unreadTotal = 0;
     bool readyShown = false;
@@ -2487,10 +2447,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                     {L"", 0, false, true},
                     {L"打开配置/日志目录", kMenuConfig, false, false},
                     {L"生成诊断报告…", kMenuDiag, false, false},
-                    {L"修复读不到会话…", kMenuA11yPatch, false, false},
                     {L"", 0, false, true},
                     {L"设置", kMenuSettings, false, false},
-                    {L"打赏", kMenuDonate, false, false},
                     {L"关于", kMenuAbout, false, false},
                     {L"", 0, false, true},
                     {L"退出", kMenuExit, false, false},
@@ -2512,8 +2470,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                     wcn::OpenDailyStats(tray.hwnd);
                 } else if (cmd == kMenuSettings) {
                     openSettings();
-                } else if (cmd == kMenuDonate) {
-                    wcn::OpenDonate(tray.hwnd);
                 } else if (cmd == kMenuAbout) {
                     wcn::OpenAbout(tray.hwnd);
                 } else if (cmd == kMenuConfig) {
@@ -2521,9 +2477,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                     ShellExecuteW(nullptr, L"open", wcn::AppDataDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                 } else if (cmd == kMenuDiag) {
                     WriteDiagnosticsAndOpen();
-                } else if (cmd == kMenuA11yPatch) {
-                    // 打开内置的「无障碍读取控件」补丁面板（原来是独立的 WeChatA11yPatch.exe）
-                    ShowA11yPanel(GetModuleHandleW(nullptr));
                 } else if (cmd == kMenuExit) {
                     PostQuitMessage(0);
                 }
