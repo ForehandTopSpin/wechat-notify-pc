@@ -7,7 +7,6 @@
 
 > **本 fork 说明（ForehandTopSpin）**
 >
-> - 移除打赏、打赏榜及其在线榜单请求；
 > - 已删除修改 `Weixin.dll` 的补丁工具与源码、独立无障碍辅助工具和开发调试脚本，主程序不提供修改微信的入口；
 > - 更新检查只指向本 fork 的 GitHub Releases；只发布主程序 `WeChatNotify.exe`。
 
